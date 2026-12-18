@@ -94,6 +94,8 @@ export function suggest(input:string,cursor:number,doc:Doc,opts:SuggestOptions={
  }
 
  else if(verb==='view')candidates=['commander','staff','detail'].map(s=>keyword(s));
+ else if(verb==='rings'&&previous.length===1){candidates=[{insert:'quarter',label:'quarter',detail:'today, week, month, quarter (default)',kind:'keyword'},{insert:'week',label:'week',detail:'today, tomorrow, 7 days (1d 2d 7d)',kind:'keyword'},{insert:'operation',label:'operation',detail:'today, tomorrow, day 3 (1d 2d 3d)',kind:'keyword'},{insert:'until',label:'until',detail:'split evenly from now to a date',kind:'keyword'}]}
+ else if(verb==='rings'&&previous.length===2&&previous[1].value.toLowerCase()==='until')candidates=dates();
  else if(verb==='sector'&&previous.length===1)candidates=['add','rename','remove','width','size'].map(s=>keyword(s));
  else if(verb==='sector'&&previous.length===2&&previous[1].value.toLowerCase()==='size')candidates=['small','medium','large','xl'].map(s=>keyword(s));
  else if(verb==='sector'&&previous.length===2)candidates=sectors();

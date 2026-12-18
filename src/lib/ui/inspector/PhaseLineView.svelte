@@ -29,7 +29,7 @@
   const ref = $derived(/[\s",\\]/.test(m.name) ? JSON.stringify(m.name) : m.name);
   const mc = (args: Record<string, unknown>): Command => ({ verb: 'pl', args: { measure: m.id, ...args } });
   const slot = (form: string) => slotFor('pl', form, 'pl');
-  const r = $derived(m.date ? radiusForDate(m.date, now, tz) : null);
+  const r = $derived(m.date ? radiusForDate(m.date, now, tz, doc.settings.rings) : null);
   const ring = $derived(r === null ? null : ringForRadius(r));
   const drawn = $derived(r !== null && r > 0.3 && r <= MAP_EDGE_R);
   const days = $derived(m.date ? Math.round((Date.parse(localDay(new Date(m.date), tz)) - Date.parse(localDay(now, tz))) / 86400000) : null);
@@ -52,7 +52,7 @@
     if (draft === null) return m.date;
     try { return draft ? parseDate(draft, now, tz) : undefined; } catch { return undefined; }
   });
-  const ringNote = $derived(plRingNote(draftIso, now, tz));
+  const ringNote = $derived(plRingNote(draftIso, now, tz, doc.settings.rings));
 
   function dateInput(iso?: string): string { return iso ? localDay(new Date(iso), tz) : ''; }
   function setDate(value: string) {

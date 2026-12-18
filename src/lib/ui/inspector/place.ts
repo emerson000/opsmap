@@ -12,9 +12,9 @@ export const ringLabel = (key: Ring | null | undefined) => RINGS.find(r => r.key
  * Which ring a phase line dated `iso` lands in, or why it is not drawn (the map draws a custom line only
  * between the HQ perimeter's inner edge and the map edge).
  */
-export function plRingNote(iso: string | undefined, now: Date, tz?: string): string {
+export function plRingNote(iso: string | undefined, now: Date, tz?: string, rings?: string): string {
   if (!iso) return 'Undated: not drawn.';
-  const r = radiusForDate(iso, now, tz);
+  const r = radiusForDate(iso, now, tz, rings);
   if (r > MAP_EDGE_R) return 'Beyond the map edge: not drawn.';
   if (r <= 0.3) return 'Inside the HQ perimeter: not drawn.';
   return `Lands in the ${ringLabel(ringForRadius(r))} ring.`;

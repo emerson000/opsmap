@@ -121,7 +121,7 @@
   {/if}
   {#if req.kind === 'pl'}
     <label class="row"><span class="lab">Date</span><input class="field" type="date" bind:value={date} aria-label="Phase line date" /></label>
-    <p class="note" data-testid="new-pl-ring">{plRingNote(day(date), now, tz)}</p>
+    <p class="note" data-testid="new-pl-ring">{plRingNote(day(date), now, tz, doc.settings.rings)}</p>
   {/if}
   <code class="preview" aria-live="polite">{#if text}› {text}{:else}› Fill in the {req.kind === 'unit' ? 'title' : 'name'}{/if}</code>
   {#if check}<p class="check" class:bad={!check.ok}>{check.ok ? '✓' : '✕'} {check.text}</p>{/if}

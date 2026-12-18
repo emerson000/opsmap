@@ -3,8 +3,9 @@ import { SYNC_FIELDS, type Affiliation, type Command, type CommandPost, type Con
 import { claimDesignation, designationOfTitle, effectiveCondition, freeDesignationForTitle } from '../model/derive';
 import { ECHELONS, echelonIndex } from '../model/echelon';
 import { FUNCTIONS } from '../model/functions';
-import { AO_SIZES, AREA_SIZES, RING_R, RING_ORDER, orderRing, ringIndex, ringName, aoScale, aoSizeName, placementFits, areaShape, freeSpot, polarToXY, resolvePlacement, ringForRadius, normalizeDeg, radiusForDate, sectorAt, snap, xyToPolar, type AreaSize } from '../model/geometry';
+import { AO_SIZES, AREA_SIZES, RING_R, RING_ORDER, orderRing, ringIndex, ringName, aoScale, aoSizeName, placementRoom, placeUnit, packCrowdedBands, areaShape, freeSpot, polarToXY, resolvePlacement, ringForRadius, normalizeDeg, radiusForDate, sectorAt, snap, xyToPolar, type AreaSize } from '../model/geometry';
 import { importJson, REMOTE_ID } from '../model/json';
+import { parseRingScale, ringScaleText, RING_PRESETS } from '../model/rings';
 import { LEGACY_VERB, legacyCommand } from '../model/legacy';
 import { cloneDoc } from '../model/clone';
 import { advanceDay, completeRingOrders } from './turn';
@@ -14,7 +15,7 @@ import { helpText } from './syntax';
 import { restoreInverse, touchedEntities } from '../model/patch';
 export type ApplyResult = {doc:Doc;log:string;touched:Touched}|{error:string};
 type MutationResult = {doc:Doc;log:string}|{error:string};
-export const identities: Record<string,Affiliation>={pending:'pending',pen:'pending',unknown:'unknown',unk:'unknown',assumed:'assumed',afr:'assumed',friend:'friend',fr:'friend',neutral:'neutral',neu:'neutral',suspect:'suspect',sus:'suspect',hostile:'hostile',hos:'hostile'};
+export const identities: Record<string,Affiliation>={pending:'pending',pen:'pending',unknown:'unknown',unk:'unknown',assumed:'assumed',afr:'assumed',friend:'friend',friendly:'friend',fr:'friend',neutral:'neutral',neu:'neutral',suspect:'suspect',sus:'suspect',hostile:'hostile',hos:'hostile'};
 export const sizes:Record<string,Echelon>=Object.fromEntries(ECHELONS.flatMap(e=>[[e.key,e.key]]));
 Object.assign(sizes,{team:'tm',crew:'tm',squad:'sqd',section:'sec',platoon:'plt',company:'coy',battalion:'bn',regiment:'rgt',group:'rgt',brigade:'bde',division:'div'});
 export const functions:Record<string,FunctionKey>=Object.fromEntries(FUNCTIONS.flatMap(f=>[f.key,...f.aliases].map(k=>[k,f.key])));
@@ -81,11 +82,11 @@ function mutate(original:Doc,cmd:Command,now:Date):MutationResult {
     const doc=cloneDoc(original),a=cmd.args,at=now.toISOString();let log='';
     const unit=()=>item(doc.units,a.unit,'unit');
     const changed=(u:Unit)=>{u.updatedAt=at;};
-    /** A unit that could not get full spacing: suggest the next AO size up. */
+    /** A unit that could not get even dense spacing: suggest the next AO size up. */
     const crowded=(u:Unit)=>{
-      if(placementFits(doc,u.sectorId,u.pos,u.id))return '';
+      if(placementRoom(doc,u.sectorId,u.pos,u.id)!=='none')return '';
       const next=(['large','xl'] as const).find(k=>AO_SIZES[k]>aoScale(doc));
-      return next?` — BAND FULL: TRY /ao size ${next}`:' — BAND FULL';
+      return next?` — BAND FULL: TRY /sector size ${next}`:' — BAND FULL';
     };
     /** Orders that a sector change leaves crossing a boundary are cancelled; returns their log suffix. */
     const cancelBoundary=(moved:Unit[],measureIds:string[]=[]):string=>{
@@ -108,7 +109,7 @@ function mutate(original:Doc,cmd:Command,now:Date):MutationResult {
       return ` — TF ${p.designation} DISSOLVED${cancelBoundary([p])}`;
     };
     /** Place a unit by hand: free spot near the requested position, pinned against auto-advance unless `pin` is false. */
-    const relocate=(u:Unit,sectorId:string,pos:{r:number;theta:number},pin=true)=>{u.sectorId=sectorId;u.pos=resolvePlacement(doc,sectorId,pos,u.id);if(pin&&u.dueAt)u.posOverride=true;changed(u);};
+    const relocate=(u:Unit,sectorId:string,pos:{r:number;theta:number},pin=true)=>{u.sectorId=sectorId;placeUnit(doc,u,pos);if(pin&&u.dueAt)u.posOverride=true;changed(u);};
     const areaOf=(u:Unit)=>doc.measures.find(m=>m.members?.includes(u.id));
     const release=(m:ControlMeasure,id:string)=>{m.members=(m.members??[]).filter(x=>x!==id);if(!m.members.length)delete m.members;};
     const label=(u:Unit)=>`${u.designation} (${u.fn.toUpperCase()} ${u.echelon?.toUpperCase()??'UNK'})`;
@@ -169,8 +170,8 @@ function mutate(original:Doc,cmd:Command,now:Date):MutationResult {
         const kind=fn==='person'?'person':fn==='place'?'place':fn==='event'?'event':'unit';
         const u:Unit={id:uniqueId('u',doc.units),title,designation,kind,affiliation:a.affiliation===undefined&&kind==='person'?'neutral':affiliation,fn,echelon,lifecycle:'todo',presence:'present',condition:'none',sectorId:sector.id,pos:freeSpot(doc,sector.id,ring),createdAt:at,updatedAt:at};
         checkPerson(u,u.affiliation,a.confirm);
-        if(a.dueAt){u.dueAt=date(a.dueAt);u.pos.r=radiusForDate(u.dueAt,now,doc.settings.tz);}
-        u.pos=resolvePlacement(doc,u.sectorId,u.pos);doc.units.push(u);const full=crowded(u);log=`CAPTURE ${u.designation} — ${u.affiliation.toUpperCase()} ${FUNCTIONS.find(f=>f.key===u.fn)!.label.toUpperCase()} ${ {tm:'TEAM',sqd:'SQUAD',sec:'SECTION',plt:'PLATOON',coy:'COMPANY',bn:'BATTALION',rgt:'REGIMENT',bde:'BRIGADE',div:'DIVISION',corps:'CORPS',army:'ARMY'}[echelon]} IN ${sector.name.toUpperCase()}`;
+        if(a.dueAt){u.dueAt=date(a.dueAt);u.pos.r=radiusForDate(u.dueAt,now,doc.settings.tz,doc.settings.rings);}
+        doc.units.push(u);placeUnit(doc,u,u.pos);const full=crowded(u);log=`CAPTURE ${u.designation} — ${u.affiliation.toUpperCase()} ${FUNCTIONS.find(f=>f.key===u.fn)!.label.toUpperCase()} ${ {tm:'TEAM',sqd:'SQUAD',sec:'SECTION',plt:'PLATOON',coy:'COMPANY',bn:'BATTALION',rgt:'REGIMENT',bde:'BRIGADE',div:'DIVISION',corps:'CORPS',army:'ARMY'}[echelon]} IN ${sector.name.toUpperCase()}`;
         log+=full;
         if(echelonIndex(echelon)>=8)log+=' — Consider a task force with subordinate units';
         break;
@@ -184,7 +185,7 @@ function mutate(original:Doc,cmd:Command,now:Date):MutationResult {
         if(a.r!==undefined||a.theta!==undefined){const pos=snap({r:finite(a.r,'radius'),theta:finite(a.theta,'angle')},doc.sectors);if(a.sectorId!==undefined)requireThat(pos.sectorId===a.sectorId,'Position does not belong to the selected sector');u.pos={r:pos.r,theta:pos.theta};u.sectorId=pos.sectorId;}
         else if(a.nearUnit){const target=item(doc.units,a.nearUnit,'unit');u.sectorId=target.sectorId;const sector=item(doc.sectors,u.sectorId,'sector');const theta=normalizeDeg(target.pos.theta+Math.min(5,sector.widthDeg/10));const pos=snap({r:Math.min(4.45,target.pos.r+0.15),theta:sectorAt(theta,doc.sectors)?.id===sector.id?theta:target.pos.theta},doc.sectors);u.pos={r:pos.r,theta:pos.theta};}
         else {const ring=text(a.ring,'ring') as Ring;requireThat(rings.includes(ring),'Invalid ring');const sector=item(doc.sectors,a.sectorId??u.sectorId,'sector');u.sectorId=sector.id;u.pos=freeSpot(doc,sector.id,ring);}
-        u.pos=resolvePlacement(doc,u.sectorId,u.pos,u.id);
+        placeUnit(doc,u,u.pos);
         if(u.dueAt)u.posOverride=true;
         changed(u);
         // A member moved to another sector leaves its area instead of stretching it across the map.
@@ -227,7 +228,7 @@ function mutate(original:Doc,cmd:Command,now:Date):MutationResult {
         const u=unit();requireThat(u.lifecycle==='done'||u.lifecycle==='dropped',`${u.designation} is not done or dropped`);
         u.lifecycle='todo';if(u.condition==='destroyed'||u.condition==='fully-capable')u.condition='none';
         if(u.strength===0)delete u.strength;if(u.note==='BYPASSED')delete u.note;
-        u.pos=resolvePlacement(doc,u.sectorId,u.pos,u.id);changed(u);log=`${u.designation} REOPENED`;break;
+        placeUnit(doc,u,u.pos);changed(u);log=`${u.designation} REOPENED`;break;
       }
       case 'tasks': return tasks(doc,cmd,now);
       // Recorded before /tasks: the journal replays them as the tasks command they mean.
@@ -265,10 +266,10 @@ function mutate(original:Doc,cmd:Command,now:Date):MutationResult {
         // Back to the ring its due date gives, keeping its sector and bearing; auto-advance moves it again.
         const u=unit();requireThat(u.posOverride,`${u.designation} is not pinned`);
         delete u.posOverride;
-        if(u.dueAt)u.pos=resolvePlacement(doc,u.sectorId,{r:radiusForDate(u.dueAt,now,doc.settings.tz),theta:u.pos.theta},u.id);
+        if(u.dueAt)placeUnit(doc,u,{r:radiusForDate(u.dueAt,now,doc.settings.tz,doc.settings.rings),theta:u.pos.theta});
         changed(u);log=`${u.designation} UNPINNED → ${ringForRadius(u.pos.r).toUpperCase()}${crowded(u)}`;break;
       }
-      case 'due': {const u=unit();if(a.dueAt===null){delete u.dueAt;delete u.posOverride;}else {u.dueAt=date(a.dueAt);u.pos.r=radiusForDate(u.dueAt,now,doc.settings.tz);delete u.posOverride;u.pos=resolvePlacement(doc,u.sectorId,u.pos,u.id);}changed(u);log=`${u.designation} DUE ${u.dueAt??'NONE'}`;break;}
+      case 'due': {const u=unit();if(a.dueAt===null){delete u.dueAt;delete u.posOverride;}else {u.dueAt=date(a.dueAt);u.pos.r=radiusForDate(u.dueAt,now,doc.settings.tz,doc.settings.rings);delete u.posOverride;placeUnit(doc,u,u.pos);}changed(u);log=`${u.designation} DUE ${u.dueAt??'NONE'}`;break;}
       case 'note': {const u=unit();requireThat(typeof a.note==='string','Expected note');u.note=a.note;changed(u);log=`${u.designation} NOTE ${u.note}`;break;}
       case 'rate': {const u=unit();requireThat(typeof a.rating==='string'&&/^[A-F][1-6]$/i.test(a.rating),'Rating must be A–F followed by 1–6');u.rating=a.rating.toUpperCase();changed(u);log=`${u.designation} RATED ${u.rating}`;break;}
       case 'support': {
@@ -305,6 +306,23 @@ function mutate(original:Doc,cmd:Command,now:Date):MutationResult {
         changed(u);break;
       }
       case 'key': {const u=unit();u.keyTerrain=a.value===undefined?!u.keyTerrain:a.value===true;changed(u);log=`${u.designation} KEY TERRAIN ${u.keyTerrain?'MARKED':'CLEARED'}`;break;}
+      case 'rings': {
+        // The map's ring time scale. Dated units that are not pinned move to the ring their due date now gives.
+        let spec;try{spec=parseRingScale(text(a.scale,'ring scale'));}catch(e){throw e instanceof CommandError?e:new CommandError((e as Error).message);}
+        const value=ringScaleText(spec),name=value||'quarter';
+        requireThat(value!==ringScaleText(parseRingScale(doc.settings.rings)),`Rings are already ${name.toUpperCase()}`);
+        if(value)doc.settings.rings=value;else delete doc.settings.rings;
+        let placed=0;
+        for(const u of doc.units){
+          if(!u.dueAt||u.posOverride||!unresolved(u))continue;
+          const before=u.pos;u.pos=resolvePlacement(doc,u.sectorId,{r:radiusForDate(u.dueAt,now,doc.settings.tz,doc.settings.rings),theta:u.pos.theta},u.id);
+          if(before.r!==u.pos.r||before.theta!==u.pos.theta)placed++;
+        }
+        packCrowdedBands(doc);
+        const preset=(RING_PRESETS as Record<string,string>)[name];
+        log=`RINGS ${name.toUpperCase()}${preset?` (${preset.toUpperCase()})`:''}${placed?` — ${placed} ${placed===1?'UNIT':'UNITS'} PLACED BY DUE DATE`:''}${completeRingOrders(doc)}`;
+        break;
+      }
       case 'sector': {
         const action=text(a.action,'sector action');
         if(action==='size'){
@@ -312,6 +330,7 @@ function mutate(original:Doc,cmd:Command,now:Date):MutationResult {
           requireThat(aoSizeName(aoScale(doc))!==name,`AO is already ${name.toUpperCase()}`);
           if(name==='medium')delete doc.settings.aoSize;else doc.settings.aoSize=AO_SIZES[name];
           for(const u of doc.units)u.pos=resolvePlacement(doc,u.sectorId,u.pos,u.id);
+          packCrowdedBands(doc);
           log=`AO SIZE ${name.toUpperCase()}`;break;
         }
         if(action==='add'){
@@ -330,7 +349,7 @@ function mutate(original:Doc,cmd:Command,now:Date):MutationResult {
             const width=finite(a.degrees,'sector width');requireThat(width>0&&width<=360&&(doc.sectors.length===1?width===360:width<360),'Sector width must leave space for every sector');const rest=360-sector.widthDeg;for(const s of doc.sectors)s.widthDeg=s.id===sector.id?width:s.widthDeg*(360-width)/rest;
           }else throw new CommandError('Unknown sector action');
         }
-        adjustSectors(doc,original);for(const u of doc.units)u.pos=resolvePlacement(doc,u.sectorId,u.pos,u.id);validOrders(doc);log=`SECTOR ${action.toUpperCase()} ${a.name??original.sectors.find(s=>s.id===a.sectorId)?.name??''}`;break;
+        adjustSectors(doc,original);for(const u of doc.units)u.pos=resolvePlacement(doc,u.sectorId,u.pos,u.id);packCrowdedBands(doc);validOrders(doc);log=`SECTOR ${action.toUpperCase()} ${a.name??original.sectors.find(s=>s.id===a.sectorId)?.name??''}`;break;
       }
       case 'pl':case 'obj':case 'ea':case 'nai': {
         const type=cmd.verb;

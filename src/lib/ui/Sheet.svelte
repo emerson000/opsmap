@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ringLines } from '../../core/model/rings';
   // Phone tier: the inspector (or situation summary) and the order log share one bottom sheet.
   // Three heights: peek, half, full. One tap on the open tab or the grab bar opens the sheet from peek
   // (to the height it last had open, half at first) or closes it to peek; tapping the other tab switches
@@ -137,7 +138,7 @@
         {#if unit && sym}<img src={sym.href} alt="" width={Math.min(sym.width, 30)} height={Math.min(sym.height, 18)} /><span class="t-main">{unit.designation}</span>
         {:else if measure}<span class="kind">{measure.type.toUpperCase()}</span><span class="t-main">{measure.name}</span>
         {:else if sector}<span class="kind">SEC</span><span class="t-main">{sector.name}</span>
-        {:else}<span class="t-main">Situation</span>{#if unopposed}<b class="threat" title="Unopposed threats inside PL WEEK">{unopposed}</b>{/if}{/if}
+        {:else}<span class="t-main">Situation</span>{#if unopposed}<b class="threat" title="Unopposed threats inside PL {ringLines(doc.settings.rings, now, doc.settings.tz)[1].name}">{unopposed}</b>{/if}{/if}
       </button>
       <button role="tab" class="tab" aria-selected={ui.sheetTab === 'log'} class:on={ui.sheetTab === 'log'} onclick={guard(() => open('log'))} data-testid="sheet-tab-log">
         <span class="t-main">Log</span><b class="count">{doc.log.length}</b>

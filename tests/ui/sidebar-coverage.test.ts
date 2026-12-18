@@ -20,7 +20,7 @@ const ACTS_ON: Record<string, ObjKind[]> = {
   bda: ['unit'], block: ['unit'], unblock: ['unit'], unpin: ['unit'], reopen: ['unit'], done: ['unit'], drop: ['unit'],
   reinforce: ['unit'], reduce: ['unit'], attach: ['unit'], detach: ['unit'], collapse: ['unit', 'map'], expand: ['unit', 'map'], link: ['unit'], due: ['unit'], note: ['unit'],
   rate: ['unit'], key: ['unit'], cp: ['unit'], halt: ['unit', 'area', 'pl', 'sector'], support: ['unit'], withdraw: ['unit'], sidc: ['unit'],
-  find: ['unit', 'area', 'pl', 'sector'], intent: ['map'], sitrep: ['map'],
+  find: ['unit', 'area', 'pl', 'sector'], intent: ['map'], rings: ['map'], sitrep: ['map'],
   'sector add': ['map'], 'sector rename': ['sector'], 'sector remove': ['sector'], 'sector width': ['sector'], 'sector size': ['map'],
   'pl add': ['map'], 'pl date': ['pl'], 'pl rename': ['pl'], 'pl remove': ['pl'],
   ...area('obj'), ...area('ea'), ...area('nai'),

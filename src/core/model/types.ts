@@ -73,6 +73,7 @@ export interface Doc {
   intent?: { date: string; text: string };
   lastTurn?: string;
   settings: { view: 'commander'|'staff'|'detail'; theme: 'light'|'dark'; autoAdvance: boolean; tz?: string; /** `/ao size` scale (AO_SIZES); absent = medium. */ aoSize?: number;
+    /** `/rings` time scale, as ringScaleText writes it (`week`, `1d 2d 3d`, `until 2026-12-20`); absent = quarter. */ rings?: string;
     /** The task service project this map (the A/O) is bound to (`/tasks bind`); each sector is one of its containers.
      *  `provider` is the service id, `label` its name in log lines, `root` its project id. */
     taskSync?: { provider: string; label: string; root: string; title: string; /** The user whose token syncs it. */ by?: string;

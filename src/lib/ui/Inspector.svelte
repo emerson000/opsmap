@@ -4,6 +4,7 @@
   import { tick } from 'svelte';
   import type { Doc } from '../../core/model/types';
   import { radiusForDate, ringForRadius } from '../../core/model/geometry';
+  import { ringHorizons } from '../../core/model/rings';
   import { selection, select } from '../model/store.svelte';
   import { ui, env, runText, write, setAllSections, type Theme } from './shell.svelte';
   import { RINGS, ringOf } from './words';
@@ -30,9 +31,9 @@
   const SHORT: Record<string, string> = { hq: 'HQ', near: 'Close', mid: 'Deep', far: 'AOI', beyond: 'Beyond' };
   const crumbSector = $derived(unit ? doc.sectors.find(s => s.id === unit.sectorId) : measure?.sectorId ? doc.sectors.find(s => s.id === measure.sectorId) : undefined);
   const crumbRing = $derived.by(() => {
-    const key = unit ? ringOf(unit) : measure?.pos ? ringForRadius(measure.pos.r) : measure?.date ? ringForRadius(radiusForDate(measure.date, now, doc.settings.tz)) : null;
+    const key = unit ? ringOf(unit) : measure?.pos ? ringForRadius(measure.pos.r) : measure?.date ? ringForRadius(radiusForDate(measure.date, now, doc.settings.tz, doc.settings.rings)) : null;
     const r = RINGS.find(x => x.key === key);
-    return r ? { short: SHORT[r.key], full: `${r.label} ring · ${r.horizon}` } : null;
+    return r ? { short: SHORT[r.key], full: `${r.label} ring · ${ringHorizons(doc.settings.rings, now, doc.settings.tz)[r.key]}` } : null;
   });
   const span = $derived(sector ? `${String(Math.round(sector.startDeg) % 360).padStart(3, '0')}°–${String(Math.round(sector.startDeg + sector.widthDeg) % 360).padStart(3, '0')}° · ${Math.round(sector.widthDeg * 10) / 10}°` : '');
 

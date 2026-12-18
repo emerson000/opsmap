@@ -74,6 +74,7 @@ function samples(doc: Doc): Record<string, Command[]> {
     'pl rename': [c('pl', { action: 'rename', measure: 'pl-launch', name: 'LIFTOFF' })],
     'pl remove': [c('pl', { action: 'remove', measure: 'pl-launch' })],
     ...area('obj'), ...area('ea'), ...area('nai'),
+    'rings': [c('rings', { scale: 'operation' }), c('rings', { scale: '12h 2d 1w' }), c('rings', { scale: 'until 2026-12-31' })],
     'intent': [c('intent', { text: 'Finish "the" taxes' })],
     'sitrep': [c('sitrep', { copy: false }), c('sitrep', { copy: true })],
     'tasks bind': [c('tasks', { action: 'bind', provider: 'vikunja', name: 'Life' }), c('tasks', { action: 'bind', provider: 'vikunja', name: 'Life', off: ['identity', 'state'] })], 'tasks unbind': [c('tasks', { action: 'unbind' })], 'tasks sync': [c('tasks', { action: 'sync' })], 'tasks status': [c('tasks', { action: 'status' })],

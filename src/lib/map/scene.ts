@@ -1,7 +1,8 @@
 import { DEFAULT_TZ, calendarDay, parts, zonedTime } from '../../core/model/time';
 // Builds everything the map draws from a Doc: a pure projection, recomputed reactively.
 import type { ControlMeasure, Doc, Order, Ring, Unit, View } from '../../core/model/types';
-import { areaShape, orderRing, polarToXY, radiusForDate, RING_R, ringTargetRadius } from '../../core/model/geometry';
+import { areaShape, denseBands, orderRing, polarToXY, radiusForDate, RING_R, ringTargetRadius } from '../../core/model/geometry';
+import { ringLines, type RingLine } from '../../core/model/rings';
 import { forceRatio } from '../../core/model/forceRatio';
 import { annularSectorPath, arcTextPath, attackArrow, axisOutline, axisOutlineThrough, bentCurve, curvePath, labelAt, moveArrow, obstacleMark, withdrawArrow, type Curve, type Pt } from './arrows';
 import { BEYOND_R, CHEVRON_R, HQ_CLEAR, MAP_EDGE_R, RIM_LABEL_R, SCALE, SECTOR_HQ_R, UNIT_CLEAR } from './constants';
@@ -20,6 +21,8 @@ export interface SceneUnit {
   pulse: boolean; penetration: boolean; penetrationPath?: string; contact: boolean; pinned: boolean; selected: boolean;
   /** A collapsed task force: how many live units attached under it are hidden (drawn as a stack with a count). */
   stack?: number;
+  /** Its band is packed at dense spacing (`denseBands`): the symbol draws DENSE times smaller. */
+  dense: boolean;
 }
 export interface SceneSector {
   id: string; name: string; index: number; startDeg: number; widthDeg: number; centerDeg: number;
@@ -57,7 +60,8 @@ export interface Scene {
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 const pad = (n: number) => String(n).padStart(2, '0');
 export const shortDate = (d: Date,tz=DEFAULT_TZ) => {const p=parts(d,tz);return `${p.day}${MONTHS[Number(p.month)-1]}`;};
-const addDays = (d: Date,n:number,tz=DEFAULT_TZ) => new Date(calendarDay(d,tz)+n*86400000+12*3600000);
+/** A ring line's date: the day, and the time when the line is not a day boundary. */
+const lineDate = (l: RingLine, tz=DEFAULT_TZ) => l.dayOnly ? shortDate(l.at, tz) : `${shortDate(l.at, tz)} ${parts(l.at, tz).hour}${parts(l.at, tz).minute}`;
 const localDay = (input: string | Date,tz=DEFAULT_TZ): Date => new Date(typeof input==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(input)?Date.parse(input+'T00:00:00Z'):calendarDay(new Date(input),tz));
 const sameDay = (a: string | Date,b:string|Date,tz=DEFAULT_TZ) => localDay(a,tz).getTime()===localDay(b,tz).getTime();
 const world = (r: number, theta: number): Pt => { const p = polarToXY(r, theta); return { x: p.x * SCALE, y: p.y * SCALE }; };
@@ -84,7 +88,7 @@ export function axisCheckpoints(doc: Doc, ord: Order, a: Pt, b: Pt, now: Date): 
   const ta = Math.atan2(a.y, a.x), tb = Math.atan2(b.y, b.x);
   let delta = tb - ta; if (delta > Math.PI) delta -= 2 * Math.PI; if (delta < -Math.PI) delta += 2 * Math.PI;
   return lines.map((m, i) => {
-    const r = radiusForDate(m.date, now, doc.settings.tz) * SCALE;
+    const r = radiusForDate(m.date, now, doc.settings.tz, doc.settings.rings) * SCALE;
     // |a + t(b - a)| = r, for t in (0, 1).
     const dx = b.x - a.x, dy = b.y - a.y, A = dx * dx + dy * dy, B = 2 * (a.x * dx + a.y * dy), C = a.x * a.x + a.y * a.y - r * r, disc = B * B - 4 * A * C;
     if (A > 0 && disc >= 0) {
@@ -103,7 +107,7 @@ export function derivedTrails(doc: Doc, now: Date): Trail[] {
   const out: Trail[] = [];
   for (const u of doc.units) {
     if (!isThreat(u) || !u.dueAt || u.posOverride || u.lifecycle === 'done' || u.lifecycle === 'dropped') continue;
-    const r = radiusForDate(u.dueAt, before,doc.settings.tz);
+    const r = radiusForDate(u.dueAt, before,doc.settings.tz, doc.settings.rings);
     if (Math.abs(r - u.pos.r) > 0.02) out.push({ unitId: u.id, from: { r, theta: u.pos.theta } });
   }
   return out;
@@ -173,12 +177,14 @@ export function buildScene(doc: Doc, o: SceneOptions): Scene {
   const sectorById = new Map(sectors.map(s => [s.id, s]));
 
   // Phase lines
-  const ringDefs: [Ring, string, number, number][] = [['hq', 'PL TODAY', RING_R.near[0], 0], ['near', 'PL WEEK', RING_R.mid[0], 7], ['mid', 'PL MONTH', RING_R.far[0], 30], ['far', 'PL QUARTER', RING_R.beyond[0], 90]];
+  // The ring lines on this map's scale (`/rings`): PL TODAY, WEEK, MONTH and QUARTER by default.
+  const plLines = ringLines(doc.settings.rings, o.now, doc.settings.tz);
+  const ringDefs: [Ring, string, number, RingLine][] = (['hq', 'near', 'mid', 'far'] as const).map((key, i) => [key, `PL ${plLines[i].name}`, i + 1, plLines[i]]);
   // Compact: labels spread around the circle so neighbouring lines do not stack at the top.
   const COMPACT: Record<Ring, number[]> = { hq: [], near: [228], mid: [312], far: [270], beyond: [] };
-  const rings: SceneRing[] = ringDefs.map(([key, label, r, days]) => { const centers = o.compactPl ? COMPACT[key] : [262, 98]; return { key, label, r: r * SCALE, date: shortDate(zonedTime(addDays(o.now, days,doc.settings.tz),doc.settings.tz),doc.settings.tz), paths: ringPaths(r * SCALE, centers, plLen), centers }; });
+  const rings: SceneRing[] = ringDefs.map(([key, label, r, line]) => { const centers = o.compactPl ? COMPACT[key] : [262, 98]; return { key, label, r: r * SCALE, date: lineDate(line, doc.settings.tz), paths: ringPaths(r * SCALE, centers, plLen), centers }; });
   const customPls = doc.measures.filter(m => m.type === 'pl' && m.date).flatMap(m => {
-    const r = radiusForDate(m.date, o.now,doc.settings.tz);
+    const r = radiusForDate(m.date, o.now,doc.settings.tz, doc.settings.rings);
     if (r <= 0.3 || r > MAP_EDGE_R) return [];
     const centers = o.compactPl ? [100] : [280, 80];
     return [{ id: m.id, key: ringOfRadius(r), label: `PL ${m.name.toUpperCase()}`, date: shortDate(new Date(m.date!),doc.settings.tz), r: r * SCALE, paths: ringPaths(r * SCALE, centers, plLen), centers }];
@@ -196,6 +202,7 @@ export function buildScene(doc: Doc, o: SceneOptions): Scene {
   }
   const todayStart = zonedTime(localDay(o.now,doc.settings.tz),doc.settings.tz).getTime();
   const units: SceneUnit[] = [];
+  const liveSet = new Set(live.map(u => u.id)), dense = denseBands(doc, u => liveSet.has(u.id));
   const anchors = new Map<string, Pt & { clear: number }>();
   for (const u of live) {
     const ring = ringOfRadius(u.pos.r);
@@ -214,6 +221,7 @@ export function buildScene(doc: Doc, o: SceneOptions): Scene {
       penetration: overdue && ring === 'hq',
       contact: contactIds.has(u.id),
       pinned: Boolean(u.posOverride),
+      dense: dense.has(u.id),
       // A hidden unit open in the sidebar marks the stack that holds it.
       selected: o.selectedId === u.id || (o.selectedId != null && holder.get(o.selectedId) === u.id),
     };

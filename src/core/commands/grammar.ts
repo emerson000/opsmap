@@ -5,7 +5,8 @@ export { TASK_REQUESTS };
 export { aliases, helpText, SYNTAX, VERBS } from './syntax';
 import { AO_SIZES, AREA_SIZES } from '../model/geometry';
 import { nearestHostile, resolveMeasure, resolveSector, resolveTarget, resolveUnit } from './resolve';
-import { CommandError, parseDate, tokenize, type Token } from './tokenize';
+import { CommandError, localDay, parseDate, tokenize, type Token } from './tokenize';
+import { parseRingScale, ringScaleText } from '../model/rings';
 export type ParseResult={ok:true;cmd:Command;preview:string}|{ok:false;error:string;at:number};
 const rings=['hq','near','mid','far','beyond'];
 /** The inspector's plain ring words, accepted as aliases. */
@@ -112,6 +113,13 @@ export function parse(input:string,doc:Doc,context:ParseContext={}):ParseResult 
     if(action==='add')a.name=take('sector name').value;
     else if(action==='size'){const t=take('AO size');const v=t.value.toLowerCase();if(!(v in AO_SIZES))throw new CommandError('Expected small, medium, large or xl',t.start);a.size=v;}
     else {a.sectorId=sector();if(action==='rename'){eat('to');a.name=take('new sector name').value;}else if(action==='width')a.degrees=Number(take('degrees').value);else if(action==='remove'){if(eat('reassign'))a.reassign=sector();}else throw new CommandError('Expected add, rename, remove, width, or size',at);}
+    break;
+   }
+   case 'rings': {
+    const t=take('quarter, week, operation, until ‹date› or three boundaries');
+    if(t.value.toLowerCase()==='until'){const d=date();a.scale=`until ${localDay(new Date(d),doc.settings.tz)}`;}
+    else {const words=[t.value];while(peek()&&words.length<3)words.push(take('ring boundary').value);a.scale=words.join(' ');}
+    try{a.scale=ringScaleText(parseRingScale(String(a.scale)))||'quarter';}catch(e){throw new CommandError((e as Error).message,t.start);}
     break;
    }
    case 'pl':case 'obj':case 'ea':case 'nai': {

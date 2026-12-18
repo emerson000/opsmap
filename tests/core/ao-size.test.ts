@@ -60,11 +60,11 @@ describe('/ao size', () => {
   it('hints at the next size up when a capture or move cannot get full spacing', () => {
     let doc = seedDoc(now), log = '';
     for (let i = 0; i < 40 && !log.includes('BAND FULL'); i++) { const r = exec(doc, `/new hostile "Item ${i}" in Work near as CR${i}`); doc = r.doc; log = r.log; }
-    expect(log).toContain('BAND FULL: TRY /ao size large');
+    expect(log).toContain('BAND FULL: TRY /sector size large');
     const last = doc.units.at(-1)!;
     expect(placementFits(doc, last.sectorId, last.pos, last.id)).toBe(false);
     const xl = run(doc, '/ao size xl');
-    expect(exec(xl, '/new hostile "One more" in Work near as MORE').log).not.toContain('TRY /ao size xl');
+    expect(exec(xl, '/new hostile "One more" in Work near as MORE').log).not.toContain('TRY /sector size xl');
     expect(exec(seedDoc(now), '/new hostile "Fine" in Work far as FINE').log).not.toContain('BAND FULL');
   });
 });

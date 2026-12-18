@@ -1,6 +1,7 @@
 import type { Doc, Unit } from '../model/types';
-import { normalizeDeg, radiusForDate, resolvePlacement, ringOrderReached } from '../model/geometry';
+import { normalizeDeg, placeUnit, radiusForDate, ringOrderReached } from '../model/geometry';
 import { cloneDoc } from '../model/clone';
+import { ringLines } from '../model/rings';
 import { localDay, parts, calendarDay } from '../model/time';
 import { unresolved } from './resolve';
 export interface Crossing {unitId:string;pl:string;}
@@ -19,12 +20,13 @@ export function completeRingOrders(doc:Doc):string {
   doc.orders=doc.orders.filter(o=>!done.includes(o));
   return done.map(o=>` — ${doc.units.find(x=>x.id===o.from)!.designation} ${o.type==='withdraw'?'WITHDRAWAL':o.type.toUpperCase()} COMPLETE`).join('');
 }
-const thresholds=[{r:4,pl:'QUARTER'},{r:3,pl:'MONTH'},{r:2,pl:'WEEK'},{r:1,pl:'TODAY'}];
 export function advanceDay(original:Doc,now:Date):TurnResult {
  const tz=original.settings.tz;
  const day=localDay(now,tz);
  if(Number(parts(now,tz).hour)<4||Boolean(original.lastTurn&&original.lastTurn>=day))return {doc:original,log:Number(parts(now,tz).hour)<4?'Morning turn is available after 0400 local':'Morning turn already ran today',advanced:0,crossings:[],trails:[]};
  const doc=cloneDoc(original),at=now.toISOString(),crossings:Crossing[]=[],trails:Trail[]=[];
+ // The ring lines on this map's scale, outermost first: crossing one gives a hostile an advance on HQ.
+ const thresholds=ringLines(doc.settings.rings,now,tz).map((l,i)=>({r:i+1,pl:l.name})).reverse();
  const id=(prefix:string,values:{id:string}[])=>{let n=1;const ids=new Set(values.map(x=>x.id));while(ids.has(`${prefix}${n}`))n++;return `${prefix}${n}`;};
  for(const u of doc.units){
   // Done units stay visible through their completion day, then remain in the archive.
@@ -34,8 +36,8 @@ export function advanceDay(original:Doc,now:Date):TurnResult {
    if(elapsed>=3&&!u.note?.includes('NO CONTACT 3D'))u.note=[u.note,'NO CONTACT 3D'].filter(Boolean).join(' — ');
   }
   if(!doc.settings.autoAdvance||!u.dueAt||u.posOverride||!['hostile','suspect'].includes(u.affiliation)||!unresolved(u))continue;
-  const radius=radiusForDate(u.dueAt,now,tz);if(radius>=u.pos.r-1e-9)continue;
-  const previous={...u.pos};u.pos=resolvePlacement(doc,u.sectorId,{r:radius,theta:normalizeDeg(u.pos.theta)},u.id);
+  const radius=radiusForDate(u.dueAt,now,tz,doc.settings.rings);if(radius>=u.pos.r-1e-9)continue;
+  const previous={...u.pos};placeUnit(doc,u,{r:radius,theta:normalizeDeg(u.pos.theta)});
   if(Math.abs(previous.r-u.pos.r)<1e-9&&Math.abs(previous.theta-u.pos.theta)<1e-9)continue;
   trails.push({unitId:u.id,from:previous,to:{...u.pos}});
   const crossed=thresholds.filter(t=>previous.r>t.r&&radius<=t.r);

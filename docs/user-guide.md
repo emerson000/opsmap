@@ -4,7 +4,7 @@ How to read and work the map: layouts, gestures, keys, the sidebar and every map
 
 ## Reading the map
 
-You are the HQ at the center, and the center is today. Distance from HQ is time: the rings are phase lines for today, one week, one month and one quarter out (PL TODAY, PL WEEK, PL MONTH, PL QUARTER), and each ring label carries its date. Anything due more than 90 days out sits beyond the edge.
+You are the HQ at the center, and the center is today. Distance from HQ is time: the rings are phase lines for today, one week, one month and one quarter out (PL TODAY, PL WEEK, PL MONTH, PL QUARTER), and each ring label carries its date. Anything due more than 90 days out sits beyond the edge. A map for a short operation can use shorter rings: see [Ring scale](#ring-scale).
 
 ![The map's rings: HQ at the center is today, then PL TODAY, PL WEEK, PL MONTH and PL QUARTER with their dates, and a few units placed by their due dates](images/reading-rings-as-time.png)
 
@@ -94,9 +94,22 @@ Without `as`, the title asks for a designation: its letters and digits, at most 
 
 ### AO size
 
-`/ao size small|medium|large|xl` (also `/sector size`, and the AO SIZE buttons in the Situation panel) sets how much room the rings give each symbol, for the whole map and every user. Large and XL draw symbols smaller against the rings and space them closer, so a crowded band holds more; small does the reverse. Changing it places every unit again within its own sector and ring, so due dates keep their meaning, and it undoes like any other change. When a capture or move cannot get full spacing, the log adds `BAND FULL: TRY /ao size large` (or `xl`). The value is stored as `settings.aoSize` (absent means medium). `/sector width` remains the way to widen a single crowded sector.
+`/sector size small|medium|large|xl` (also `/ao size`, and the AO SIZE buttons in the Situation panel) sets how much room the rings give each symbol, for the whole map and every user. Large and XL draw symbols smaller against the rings and space them closer, so a crowded band holds more; small does the reverse. Changing it places every unit again within its own sector and ring, so due dates keep their meaning, and it undoes like any other change. The value is stored as `settings.aoSize` (absent means medium). `/sector width` remains the way to widen a single crowded sector.
+
+A band (one sector's ring) that cannot give a new unit full spacing packs its units again in rows, the earliest due innermost, at closer spacing, and the map draws every symbol in that band smaller. Other bands keep full-size symbols. At medium, one sector's near ring holds about 12 units with five sectors and about 16 with four. Only when even the packed rows are full does the log add `BAND FULL: TRY /sector size large` (or `xl`).
 
 ![The same ten units in Household's close ring at /ao size small, with large symbols and a BAND FULL log line, and at /ao size xl, with small symbols in neat rows](images/ao-size-small-vs-xl.png)
+
+### Ring scale
+
+`/rings` sets what the rings mean in time, for the whole map and every user. The default, `/rings quarter`, is the long-range scale described in [Reading the map](#reading-the-map): today, one week, one month and one quarter. A short operation (a trip, a move, a launch weekend) crowds into the inner rings on that scale, so the map can use a shorter one:
+
+- `/rings operation`: HQ is overdue, near is the rest of today, mid is tomorrow and far is the day after (the same as `/rings 1d 2d 3d`).
+- `/rings week`: HQ is overdue, near is today, mid is tomorrow and far is the rest of the next seven days (`/rings 1d 2d 7d`).
+- `/rings ‹near› ‹mid› ‹far›`: your own boundaries, in hours (`12h`: 12 hours from now), days (`2d`: through the end of the second day, counting today) or weeks (`1w`), for example `/rings 6h 1d 3d`. Each must be later than the one before.
+- `/rings until ‹date›`: the time from now to the end of that day, split into three equal rings, for example `/rings until 2026-12-20` or `/rings until sun`. The far ring always ends on that date, so the rings get shorter as the date comes closer.
+
+On every scale but `quarter`, distance from HQ is clock time: a task due at 1700 today sits farther out at noon than at 1600, and anything past its due time is in HQ. The ring lines take names from the scale (PL NOW, PL TODAY, PL TOMORROW, PL DAY 3; PL +12H for hours; PL ONE THIRD, PL TWO THIRDS and PL END for `until`) and show their date, with the time when a line is not at midnight. Changing the scale moves every dated unit that is not pinned to the ring its due date now gives, logs how many moved (`RINGS OPERATION (1D 2D 3D) — 8 UNITS PLACED BY DUE DATE`), and undoes like any other change. Units without a due date and pinned units stay where they are. Captures, `/due`, `/unpin` and the morning turn place by the same scale; the morning turn still runs once a day, so between turns a unit keeps the place it got last. The SITREP's ENEMY paragraph and the turn's crossings use the scale's line names. The Situation panel has the same control under RING SCALE: Quarter, Week and Operation, a field for custom boundaries or `until ‹date›`, and what each ring holds. The value is stored as `settings.rings` (absent means quarter). The scale is per map; sectors share it, because the rings and phase lines are drawn across the whole map.
 
 ### Pins
 

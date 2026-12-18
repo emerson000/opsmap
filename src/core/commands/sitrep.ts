@@ -2,6 +2,7 @@ import type { Affiliation, Doc, Unit } from '../model/types';
 import { formatDtg } from '../model/sidc';
 import { localDay, zonedTime } from '../model/time';
 import { orderRing, ringName } from '../model/geometry';
+import { ringLines } from '../model/rings';
 import { turnDetails, staleFriendly } from './turn';
 import { unresolved } from './resolve';
 
@@ -22,6 +23,7 @@ export function sitrepText(doc: Doc, now: Date = new Date()): string {
   const tz = doc.settings.tz, today = localDay(now, tz);
   const name = (u: Unit) => u.designation;
   const active = doc.units.filter(unresolved), enemies = active.filter(u => u.affiliation === 'hostile' || u.affiliation === 'suspect');
+  const week = `PL ${ringLines(doc.settings.rings, now, tz)[1].name}`;
   const close = enemies.filter(u => u.pos.r <= 2), overdue = enemies.filter(u => u.dueAt && localDay(new Date(u.dueAt), tz) < today);
   const blocked = active.filter(u => u.affiliation === 'friend' && u.lifecycle === 'blocked');
   const stale = active.filter(u => staleFriendly(u, now));
@@ -31,7 +33,7 @@ export function sitrepText(doc: Doc, now: Date = new Date()): string {
   // Threats being mitigated: a withdrawal order shows them moving away from HQ.
   const withdrawing = doc.orders.filter(o => o.type === 'withdraw' && enemies.some(u => u.id === o.from));
   const enemy = [
-    close.length ? `Inside PL WEEK (${close.length}): ${list(close.map(u => `${name(u)} ${u.affiliation === 'suspect' ? 'suspect' : `${u.strength ?? 100}%`}`))}.` : 'No hostiles or suspects inside PL WEEK.',
+    close.length ? `Inside ${week} (${close.length}): ${list(close.map(u => `${name(u)} ${u.affiliation === 'suspect' ? 'suspect' : `${u.strength ?? 100}%`}`))}.` : `No hostiles or suspects inside ${week}.`,
     overdue.length ? `Overdue, inside HQ (${overdue.length}): ${list(overdue.map(name))}.` : 'None overdue.',
     ...(withdrawing.length ? [`WITHDRAWING (${withdrawing.length}): ${list(withdrawing.map(o => `${name(doc.units.find(u => u.id === o.from)!)} to ${target(o.to)}`))}.`] : []),
   ];

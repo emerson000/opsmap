@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import type { Command, Ring, Unit } from '../../core/model/types';
-  import { AREA_SIZES, RING_R, aoScale, areaMembers, areaSizeName, type AreaSize } from '../../core/model/geometry';
+  import { AREA_SIZES, DENSE, RING_R, aoScale, areaMembers, areaSizeName, type AreaSize } from '../../core/model/geometry';
   const AREA_SIZE_NAMES = Object.keys(AREA_SIZES) as AreaSize[];
   import { mapLabels, visibleWorld } from './maplabels';
   import { band } from '../ui/words';
@@ -796,7 +796,7 @@
           {@const pk = pickUnit(su.id)}
           <g class="unit" class:pick-dim={pk === false} class:pick-ok={pk === true} class:dragging class:lifted={drag?.kind === 'unit' && lifted === su.id} class:selected={su.selected} class:link-target={link?.targetId === su.id}
             class:link-valid={link?.targetId === su.id && link.valid} class:complete={su.unit.lifecycle === 'done' && su.unit.affiliation === 'friend'} class:blocked={su.unit.lifecycle === 'blocked'}
-            data-unit-id={su.id} data-interactive transform="translate({x} {y})"
+            data-unit-id={su.id} data-interactive data-dense={su.dense ? '' : undefined} transform="translate({x} {y}){su.dense ? ` scale(${1 / DENSE})` : ''}"
             role="button" tabindex="0" aria-label="{su.unit.designation}: {su.unit.title}"
             ondblclick={(e) => e.stopPropagation()} onkeydown={(e) => unitKey(e, su.id)}
             onpointerenter={(e) => { if (e.pointerType !== 'touch') selection.hoveredId = su.id; }}

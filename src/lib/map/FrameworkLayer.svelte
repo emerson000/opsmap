@@ -94,7 +94,7 @@
         <circle r={13 * s} class="chevron-hit" />
         <path d={chevronPath(s)} transform="rotate({sec.chevron.angle}) translate({4 * s} 0)" class="chevron-mark" />
         <text class="chevron-count" font-size={Math.max(9 * s, mt)} dy="0.35em" x={0} y={-15 * s} text-anchor="middle">{sec.beyondCount}</text>
-        <title>{sec.beyondCount} beyond PL QUARTER in {sec.name}</title>
+        <title>{sec.beyondCount} beyond {scene.rings.at(-1)?.label ?? 'PL QUARTER'} in {sec.name}</title>
       </g>
     {/if}
   {/each}

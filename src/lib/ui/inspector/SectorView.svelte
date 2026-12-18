@@ -17,6 +17,7 @@
   import TaskSyncSection from './TaskSyncSection.svelte';
   import { deg, scaledWidths } from './place';
   import { echoes, findOf, open, textOf } from './echo';
+  import { ringLines } from '../../../core/model/rings';
 
   const K = 'sector';
   let { doc, sector: s, now, theme, onfocus }: { doc: Doc; sector: Sector; now: Date; theme: Theme; onfocus: (id: string) => void } = $props();
@@ -24,6 +25,8 @@
   const sc = (args: Record<string, unknown>): Command => ({ verb: 'sector', args: { sectorId: s.id, ...args } });
   const slot = (form: string) => slotFor('sector', form, 'sector');
   const units = $derived(doc.units.filter(u => u.sectorId === s.id && !isArchived(u, now, doc.lastTurn)));
+  /** The map edge's line on this map's ring scale (QUARTER by default). */
+  const edgeLine = $derived(ringLines(doc.settings.rings, now, doc.settings.tz)[3].name);
   const onMap = $derived(units.filter(u => ringOf(u) !== 'beyond'));
   const beyond = $derived(units.filter(u => ringOf(u) === 'beyond'));
   const threats = $derived(units.filter(u => (u.affiliation === 'hostile' || u.affiliation === 'suspect') && u.lifecycle !== 'done'));
@@ -157,7 +160,7 @@
   </div>
 </Section>
 
-<Section kind={K} key="beyond" title="Beyond PL QUARTER" count={beyond.length} summary={beyond.length ? '' : 'nothing'}>
+<Section kind={K} key="beyond" title="Beyond PL {edgeLine}" count={beyond.length} summary={beyond.length ? '' : 'nothing'}>
   <p class="hint">Dated more than 90 days out, or parked off map. Select one to edit it, or pull it back on map.</p>
   {#each beyond as u (u.id)}
     {@const pull = textOf({ verb: 'move', args: { unit: u.id, ring: 'far' } }, doc)}

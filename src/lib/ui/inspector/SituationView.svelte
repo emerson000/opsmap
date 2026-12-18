@@ -8,7 +8,8 @@
   import { attachedUnder } from '../../../core/commands/apply';
   import { unresolved } from '../../../core/commands/resolve';
   import { miniSymbol } from '../mini';
-  import { env, runCommand, ui, type CreateRequest, type Theme } from '../shell.svelte';
+  import { env, runCommand, runText, ui, type CreateRequest, type Theme } from '../shell.svelte';
+  import { ringHorizons, ringLines, ringScaleName } from '../../../core/model/rings';
   import { ringOf } from '../words';
   import { token } from '../verbs';
   import CreateForm from './CreateForm.svelte';
@@ -26,6 +27,14 @@
   const mains = $derived(doc.orders.filter(o => o.type === 'attack' && o.role === 'main').map(o => ({ from: doc.units.find(u => u.id === o.from), to: doc.units.find(u => u.id === o.to) ?? undefined, o })).filter(m => m.from));
   const blocked = $derived(live.filter(u => u.lifecycle === 'blocked'));
   const aoCmd = (k: AoSize) => ({ verb: 'sector', args: { action: 'size', size: k } });
+  const ringsCmd = (k: string) => ({ verb: 'rings', args: { scale: k } });
+  const RING_SCALES = [
+    { key: 'quarter', label: 'Quarter', why: 'today, week, month, quarter (default)' },
+    { key: 'week', label: 'Week', why: 'today, tomorrow, 7 days' },
+    { key: 'operation', label: 'Operation', why: 'today, tomorrow, day 3' },
+  ];
+  let customRings = $state('');
+  const horizons = $derived(ringHorizons(doc.settings.rings, now, doc.settings.tz));
   const threat = (u: Unit) => u.affiliation === 'hostile' || u.affiliation === 'suspect';
   const sectorRows = $derived(doc.sectors.map(s => {
     const here = live.filter(u => u.sectorId === s.id && ringOf(u) !== 'beyond');
@@ -63,7 +72,7 @@
 </div>
 {#if ui.create}<CreateForm {doc} {now} req={ui.create} onclose={() => (ui.create = null)} />{/if}
 <section class="block">
-  <div class="cap sub-cap threat">Unopposed inside PL WEEK <b>{unopposed.length}</b></div>
+  <div class="cap sub-cap threat">Unopposed inside PL {ringLines(doc.settings.rings, now, doc.settings.tz)[1].name} <b>{unopposed.length}</b></div>
   {#each unopposed as u (u.id)}{@render row(u)}{:else}<p class="muted">None. Every close threat has a friendly on it.</p>{/each}
 </section>
 <section class="block">
@@ -98,7 +107,7 @@
     <button class="mrow" title={findOf({ kind: 'measure', id: m.id }, doc)} onclick={() => open({ kind: 'measure', id: m.id })}>
       <span class="mtag" class:pl={m.type === 'pl'}>{m.type.toUpperCase()}</span>
       <span class="mname">{m.name}</span>
-      <span class="mmeta">{m.type === 'pl' ? plRingNote(m.date, now, doc.settings.tz).replace(/^Lands in the |\.$/g, '') : `${sectorName(m.sectorId ?? '')}${m.pos ? ` · ${ringLabel(ringForRadius(m.pos.r))}` : ''} · ${m.members?.length ?? 0} mbr`}</span>
+      <span class="mmeta">{m.type === 'pl' ? plRingNote(m.date, now, doc.settings.tz, doc.settings.rings).replace(/^Lands in the |\.$/g, '') : `${sectorName(m.sectorId ?? '')}${m.pos ? ` · ${ringLabel(ringForRadius(m.pos.r))}` : ''} · ${m.members?.length ?? 0} mbr`}</span>
     </button>
   {:else}<p class="muted">No OBJ, EA, NAI or phase line yet: + Area… or + Phase line… adds one.</p>{/each}
 </section>
@@ -125,6 +134,26 @@
     {/each}
   </div>
 </section>
+<section class="block ao rings" data-testid="ring-scale">
+  <div class="cap sub-cap" id="rings-label">Ring scale <code class="code">/rings</code></div>
+  <div class="seg" role="radiogroup" aria-labelledby="rings-label">
+    {#each RING_SCALES as r (r.key)}
+      {@const on = ringScaleName(doc.settings.rings) === r.key}
+      {@const t = textOf(ringsCmd(r.key), doc)}
+      <button class="btn" role="radio" aria-checked={on} class:on data-scale={r.key} use:echoes={t} title="{t}: {r.why}"
+        onclick={() => { if (!on) runCommand(ringsCmd(r.key)); }}>{r.label}</button>
+    {/each}
+  </div>
+  <form class="rings-custom" onsubmit={e => { e.preventDefault(); if (customRings.trim() && runText(`/rings ${customRings.trim()}`).ok) customRings = ''; }}>
+    <input class="input" data-testid="ring-scale-custom" bind:value={customRings} aria-label="Custom ring scale"
+      placeholder={ringScaleName(doc.settings.rings) === 'custom' || ringScaleName(doc.settings.rings) === 'until' ? doc.settings.rings : '12h 1d 3d or until 2026-12-31'}
+      title="/rings ‹near› ‹mid› ‹far› (12h: hours from now, 2d: through the 2nd day counting today, 1w: weeks) or /rings until ‹date›" />
+    <button class="btn" type="submit" disabled={!customRings.trim()} use:echoes={`/rings ${customRings.trim()}`} title="/rings {customRings.trim() || '‹near› ‹mid› ‹far›'}">Set</button>
+  </form>
+  <ul class="horizons" data-testid="ring-horizons">
+    {#each (['near', 'mid', 'far'] as const) as k (k)}<li><span class="mono">{ringLabel(k)}</span> {horizons[k]}</li>{/each}
+  </ul>
+</section>
 <TaskSyncSection {doc} kind="map" />
 {#if env.coarse || env.tier === 'phone'}
   <p class="hint">Tap a symbol to inspect it; double-tap or long-press for every field. Long-press, then drag to move it. Long-press open ground to capture there. Drag the round handle under a selected friendly onto a hostile to attack.</p>
@@ -146,6 +175,9 @@
   .ao .seg { display: flex; margin-top: var(--s1); }
   .ao .seg .btn { flex: 1; justify-content: center; }
   .ao .seg .btn + .btn { margin-left: -1px; }
+  .rings-custom { display: flex; gap: var(--s1); margin-top: var(--s1); }
+  .rings-custom .input { flex: 1; min-width: 0; }
+  .horizons { list-style: none; margin: var(--s1) 0 0; padding: 0; font-size: 12px; color: var(--ink-3); }
   .muted { color: var(--ink-3); margin: 2px 0; font-size: 12px; }
   .pair { display: flex; flex-wrap: wrap; gap: var(--s1); margin-top: var(--s1); }
   .hint { color: var(--ink-3); font-size: 12px; margin: var(--s2) 0; }

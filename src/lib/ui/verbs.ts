@@ -98,6 +98,7 @@ export const VERB_SLOTS: readonly VerbSlot[] = [
     enabled: (_o, doc) => doc.sectors.length > 1 ? true : 'The last sector cannot be removed' },
   { verb: 'sector', form: 'width', kinds: ['sector'], slots: ['‹name›', '‹degrees›'], control: 'sector-width', label: 'Width' },
   { verb: 'sector', form: 'size', kinds: ['map'], slots: ['‹small|medium|large|xl›'], control: 'ao-size', label: 'AO size' },
+  { verb: 'rings', kinds: ['map'], slots: ['‹quarter|week|operation›', 'until ‹date›', '‹near› ‹mid› ‹far›'], control: 'ring-scale', label: 'Ring scale' },
   // Phase lines
   { verb: 'pl', form: 'add', kinds: ['map'], slots: ['"‹name›"', '‹date›'], control: 'new-pl', label: 'Phase line…', menu: 'form' },
   { verb: 'pl', form: 'date', kinds: ['pl'], slots: ['‹name›', '‹date›'], control: 'pl-date', label: 'Re-date', rank: 1 },
@@ -289,6 +290,7 @@ export function format(cmd: Command, doc: Doc): string {
       add(String(a.action), bind && String(a.provider), bind && text(a.name), bind && Array.isArray(a.off) && a.off.length > 0 && `without ${a.off.join(',')}`, field && String(a.field), field && (a.on === true ? 'on' : 'off'));
       break;
     }
+    case 'rings': add(String(a.scale)); break;
     case 'intent': add(text(a.text)); break;
     case 'view': add(String(a.view)); break;
     case 'sitrep': add(a.copy === true && 'copy'); break;

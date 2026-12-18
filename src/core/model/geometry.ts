@@ -1,4 +1,5 @@
 import { calendarDay, DEFAULT_TZ } from './time';
+import { clockRadius, ringInstants } from './rings';
 import type { Doc, Order, Ring, Sector, Unit } from './types';
 export type Polar = {r:number;theta:number};
 export type XY = {x:number;y:number};
@@ -37,12 +38,17 @@ function daysUntil(due:string|Date,now:Date,tz:string):number {
  if(!Number.isFinite(day)||!Number.isFinite(now.getTime()))throw new Error('Invalid date');
  return (day-calendarDay(now,tz))/86400000;
 }
-export function ringForDate(due:string|Date|undefined,now:Date=new Date(),tz=DEFAULT_TZ):Ring {
+/** The ring a due date falls in on the map's ring scale (`rings`: `settings.rings`; absent = the quarter default). */
+export function ringForDate(due:string|Date|undefined,now:Date=new Date(),tz=DEFAULT_TZ,rings?:string):Ring {
+  if(ringInstants(rings,now,tz))return ringForRadius(radiusForDate(due,now,tz,rings));
   if(!due) return 'far';
   const d=daysUntil(due,now,tz);
   return d<=0?'hq':d<=7?'near':d<=30?'mid':d<=90?'far':'beyond';
 }
-export function radiusForDate(due:string|Date|undefined,now:Date=new Date(),tz=DEFAULT_TZ):number {
+/** Distance from HQ for a due date on the map's ring scale (`rings`: `settings.rings`; absent = the quarter default). */
+export function radiusForDate(due:string|Date|undefined,now:Date=new Date(),tz=DEFAULT_TZ,rings?:string):number {
+  const t=ringInstants(rings,now,tz);
+  if(t)return clockRadius(due,now,tz,t);
   if(!due) return 3.5;
   const d=daysUntil(due,now,tz);
   if(d<=0) return Math.max(0.25,0.75+d*0.025);
@@ -71,23 +77,31 @@ export function snap(pos:Polar,sectors:readonly Sector[]):Polar & {sectorId:stri
 /** Ring boundaries match the map: a phase line belongs to the inner band. */
 export function ringForRadius(r:number):Ring {return r<=1?'hq':r<=2?'near':r<=3?'mid':r<=4?'far':'beyond';}
 
+/** How much closer a crowded band packs: when a band cannot give a unit full spacing, its units may sit this much
+ *  closer, and the map draws every symbol in that band this much smaller (`denseBands`). Only past that is a band full. */
+export const DENSE=1.6;
 /** Resolve one footprint, preserving its sector and time band: the free spot nearest the requested one (a fine grid
  * of radii and bearings, ordered by distance), so a drop lands where it was let go when there is room nearby.
- * HQ penetrators use the outer perimeter arc.
+ * HQ penetrators use the outer perimeter arc. A band with no room at full spacing packs at dense spacing.
  * The maximum-clearance fallback keeps an overfull wedge usable without changing its time meaning.
  */
-export function resolvePlacement(doc:Doc,sectorId:string,requested:Polar,ignoreId?:string,footprint?:number):Polar {
-  return placement(doc,sectorId,requested,ignoreId,footprint).pos;
+export function resolvePlacement(doc:Doc,sectorId:string,requested:Polar,ignoreId?:string):Polar {
+  return placement(doc,sectorId,requested,ignoreId).pos;
 }
-/** Whether a unit at `pos` keeps the full spacing from its neighbors (false: its band is overfull at this AO size). */
+/** Whether a unit at `pos` keeps the full spacing from its neighbors (false: its band is crowded at this AO size). */
 export function placementFits(doc:Doc,sectorId:string,pos:Polar,ignoreId?:string):boolean {
-  return placement(doc,sectorId,pos,ignoreId).fits;
+  return placement(doc,sectorId,pos,ignoreId,false).room==='full';
 }
-function placement(doc:Doc,sectorId:string,requested:Polar,ignoreId?:string,footprint?:number):{pos:Polar;fits:boolean} {
+/** The room a unit at `pos` has: full spacing, dense spacing (its band is crowded and draws smaller), or none (full). */
+export function placementRoom(doc:Doc,sectorId:string,pos:Polar,ignoreId?:string):'full'|'dense'|'none' {
+  return placement(doc,sectorId,pos,ignoreId,false).room;
+}
+type Room='full'|'dense'|'none';
+function placement(doc:Doc,sectorId:string,requested:Polar,ignoreId?:string,search=true):{pos:Polar;room:Room} {
   const sector=doc.sectors.find(s=>s.id===sectorId);
   if(!sector) throw new Error(`Unknown sector: ${sectorId}`);
   // Bigger AO: symbols draw smaller against the rings, so every clearance shrinks by the same factor.
-  const k=aoScale(doc);footprint??=0.74/k;
+  const k=aoScale(doc),footprint=0.74/k;
   const ring=ringForRadius(requested.r),[lo,hi]=RING_R[ring];
   const hqMin=Math.max(0.4,0.62/k),hqGap=0.29/k;
   const min=ring==='hq'?hqMin:lo+0.025,max=hi-0.025;
@@ -98,15 +112,18 @@ function placement(doc:Doc,sectorId:string,requested:Polar,ignoreId?:string,foot
   const wanted=sector.startDeg+normalizeDeg(requested.theta-sector.startDeg);
   // Inside the sector, a bearing in its edge margin clamps to the margin; it does not jump to the center.
   const preferred=ring==='hq'&&requested.r<min?start:wanted<=sector.startDeg+sector.widthDeg?Math.min(end,Math.max(start,wanted)):center;
-  const occupied=doc.units.filter(u=>u.id!==ignoreId&&u.lifecycle!=='dropped').map(u=>({...polarToXY(u.pos),r:u.pos.r}));
+  const occupied=doc.units.filter(u=>u.id!==ignoreId&&u.lifecycle!=='dropped').map(u=>({...polarToXY(u.pos),r:u.pos.r,band:u.sectorId===sectorId&&ringForRadius(u.pos.r)===ring}));
   const hqs=doc.sectors.map(s=>polarToXY(1,s.startDeg+s.widthDeg/2));
   const gap=ring==='hq'?Math.min(footprint,0.43/k):footprint;
-  const clearance=(p:Polar)=>{
-    const xy=polarToXY(p);
-    return Math.min(p.r/hqMin,...occupied.map(o=>Math.hypot(xy.x-o.x,xy.y-o.y)/(ring==='hq'&&o.r>1?footprint:gap)),...hqs.map(o=>Math.hypot(xy.x-o.x,xy.y-o.y)/hqGap));
+  /** Clearance at full spacing (dense: false) or dense spacing, where the band's own units sit DENSE times closer
+   *  and a unit in another band keeps half the difference (its symbol is full size). */
+  const clearance=(p:Polar,dense:boolean)=>{
+    const xy=polarToXY(p),f=dense?(o:{band:boolean})=>o.band?1/DENSE:(1+1/DENSE)/2:()=>1;
+    return Math.min(p.r/hqMin,...occupied.map(o=>Math.hypot(xy.x-o.x,xy.y-o.y)/((ring==='hq'&&o.r>1?footprint:gap)*f(o))),...hqs.map(o=>Math.hypot(xy.x-o.x,xy.y-o.y)/(hqGap*(dense?1/DENSE:1))));
   };
   const target={r:radius,theta:normalizeDeg(preferred)};
-  if(clearance(target)>=1)return {pos:target,fits:true};
+  if(clearance(target,false)>=1)return {pos:target,room:'full'};
+  if(!search)return {pos:target,room:clearance(target,true)>=1?'dense':'none'};
   // Candidates every 0.025 ring radially and about 0.025 ring of arc, nearest the target first.
   const txy=polarToXY(target),step=0.025,candidates:{p:Polar;d:number}[]=[];
   const radii=[radius];for(let r=radius-step;r>=min;r-=step)radii.push(r);for(let r=radius+step;r<=max;r+=step)radii.push(r);
@@ -117,13 +134,77 @@ function placement(doc:Doc,sectorId:string,requested:Polar,ignoreId?:string,foot
     for(const theta of angles){const p={r,theta:normalizeDeg(theta)},xy=polarToXY(p);candidates.push({p,d:Math.hypot(xy.x-txy.x,xy.y-txy.y)});}
   }
   candidates.sort((a,b)=>a.d-b.d);
+  for(const {p} of candidates)if(clearance(p,false)>=1)return {pos:p,room:'full'};
   let best=target,score=-Infinity;
   for(const {p} of candidates){
-    const value=clearance(p);
-    if(value>=1)return {pos:p,fits:true};
+    const value=clearance(p,true);
+    if(value>=1)return {pos:p,room:'dense'};
     if(value>score){score=value;best=p;}
   }
-  return {pos:best,fits:false};
+  return {pos:best,room:'none'};
+}
+/** Place unit `u` (in doc.units or about to be) near `requested`. When its band has no room at full spacing, the
+ *  band is packed again at dense spacing (`packBand`). Returns the room the band gave it. */
+export function placeUnit(doc:Doc,u:Unit,requested:Polar):Room {
+  const {pos,room}=placement(doc,u.sectorId,requested,u.id);
+  u.pos=pos;
+  if(room==='full')return room;
+  return packBand(doc,u.sectorId,ringForRadius(pos.r))?'dense':'none';
+}
+/** Pack every band that cannot give its units full spacing (after a change of AO size, for example). */
+export function packCrowdedBands(doc:Doc):void {
+  const bands=new Set<string>();
+  for(const u of doc.units)if(u.lifecycle!=='dropped'&&!placementFits(doc,u.sectorId,u.pos,u.id))bands.add(`${u.sectorId}\u0000${ringForRadius(u.pos.r)}`);
+  for(const key of bands){const [sectorId,ring]=key.split('\u0000');packBand(doc,sectorId,ring as Ring);}
+}
+/** Lay one sector's ring out again at dense spacing: rows from the inside out, the earliest due in the innermost row,
+ *  each row in bearing order and spread across the sector. Units in other bands stay where they are.
+ *  Returns false when some unit still has no room (the band is full). */
+export function packBand(doc:Doc,sectorId:string,ring:Ring):boolean {
+  const sector=doc.sectors.find(s=>s.id===sectorId);if(!sector||ring==='beyond')return true;
+  const band=doc.units.filter(u=>u.sectorId===sectorId&&u.lifecycle!=='dropped'&&ringForRadius(u.pos.r)===ring);
+  if(band.length<2)return true;
+  const k=aoScale(doc),footprint=0.74/k,[lo,hi]=RING_R[ring];
+  const hqMin=Math.max(0.4,0.62/k),hqGap=0.29/k/DENSE;
+  const min=ring==='hq'?hqMin:lo+0.025,max=hi-0.025,gap=(ring==='hq'?Math.min(footprint,0.43/k):footprint)/DENSE;
+  // Packed rows run closer to the sector edges than a single placement does; units across the edge still keep clear.
+  const offset=Math.max(1.5,Math.min(3,sector.widthDeg/24)),start=sector.startDeg+offset,end=sector.startDeg+sector.widthDeg-offset;
+  const ids=new Set(band.map(u=>u.id));
+  const others=doc.units.filter(u=>!ids.has(u.id)&&u.lifecycle!=='dropped').map(u=>({...polarToXY(u.pos),r:u.pos.r}));
+  const hqs=doc.sectors.map(s=>polarToXY(1,s.startDeg+s.widthDeg/2));
+  const placed:XY[]=[];
+  const clear=(p:Polar)=>{const xy=polarToXY(p);
+    return placed.every(o=>Math.hypot(xy.x-o.x,xy.y-o.y)>=gap)
+      &&others.every(o=>Math.hypot(xy.x-o.x,xy.y-o.y)>=(ring==='hq'&&o.r>1?footprint:gap*DENSE)*(1+1/DENSE)/2)
+      &&hqs.every(o=>Math.hypot(xy.x-o.x,xy.y-o.y)>=hqGap);};
+  const rows=Math.max(1,Math.floor((max-min)/(gap*0.87))+1);
+  const radii=rows===1?[(min+max)/2]:Array.from({length:rows},(_,j)=>min+(max-min)*j/(rows-1));
+  const queue=[...band].sort((a,b)=>a.pos.r-b.pos.r||normalizeDeg(a.pos.theta-sector.startDeg)-normalizeDeg(b.pos.theta-sector.startDeg));
+  for(const r of radii){
+    if(!queue.length)break;
+    // The most this row holds: sweep from the start edge, taking every spot clear of what is placed so far.
+    const fine=Math.max(0.1,0.01/r*180/Math.PI),slots:Polar[]=[],taken:XY[]=[];
+    for(let a=start;a<=end+1e-9;a+=fine){const p={r,theta:normalizeDeg(a)},xy=polarToXY(p);if(taken.every(o=>Math.hypot(xy.x-o.x,xy.y-o.y)>=gap)&&clear(p)){slots.push(p);taken.push(xy);}}
+    if(!slots.length)continue;
+    const n=Math.min(queue.length,slots.length),row=queue.splice(0,n).sort((a,b)=>normalizeDeg(a.pos.theta-sector.startDeg)-normalizeDeg(b.pos.theta-sector.startDeg));
+    // Fewer units than spots: spread them across the row.
+    row.forEach((u,i)=>{const p=slots[n===slots.length?i:Math.round(i*(slots.length-1)/Math.max(1,n-1)+(n===1?(slots.length-1)/2:0))];u.pos={r:p.r,theta:p.theta};placed.push(polarToXY(p));});
+  }
+  // No room left anywhere in the band: the rest take the most open spots, and the band reports full.
+  for(const u of queue)u.pos=resolvePlacement(doc,sectorId,{r:(min+max)/2,theta:u.pos.theta},u.id);
+  return queue.length===0;
+}
+/** Units in bands (one sector's ring) packed at dense spacing: two of the band's units are closer than full spacing.
+ *  The map draws every symbol in such a band DENSE times smaller, so they do not overlap. */
+export function denseBands(doc:Pick<Doc,'units'|'settings'>,include:(u:Unit)=>boolean=()=>true):Set<string> {
+  const k=aoScale(doc),out=new Set<string>(),groups=new Map<string,Unit[]>();
+  for(const u of doc.units){if(u.lifecycle==='dropped'||!include(u))continue;const key=`${u.sectorId}:${ringForRadius(u.pos.r)}`;groups.set(key,[...groups.get(key)??[],u]);}
+  for(const [key,units] of groups){
+    const gap=(key.endsWith(':hq')?0.43:0.74)/k-1e-6,pts=units.map(u=>polarToXY(u.pos));
+    const close=pts.some((p,i)=>pts.some((q,j)=>j>i&&Math.hypot(p.x-q.x,p.y-q.y)<gap));
+    if(close)for(const u of units)out.add(u.id);
+  }
+  return out;
 }
 export function freeSpot(doc:Doc,sectorId:string,ring:Ring):Polar {
   const sector=doc.sectors.find(s=>s.id===sectorId);
